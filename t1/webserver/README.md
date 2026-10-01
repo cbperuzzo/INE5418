@@ -24,3 +24,5 @@ go run main.go -p <port>
 go run main.go -p 8080
 curl http://localhost:8080/list
 ```
+
+go1.27.1
