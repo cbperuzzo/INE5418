@@ -1,28 +1,53 @@
 # Webserver
 
-A simple web service that returns a JSON object describing the internal structure of the local `./root` directory.
+A simple web service that lists the files stored by the upload server, with their transfer status.
+
+It reads the same directory given to the upload server, which contains:
+
+- `files/` the uploaded files
+- `lbt/` one `<name>.lbt` file for each transfer that has not finished yet
+
+A file is `transferring` while its `.lbt` file exists, and `available` otherwise.
 
 ## Running
 
 ```bash
-go run main.go -p <port>
+go run main.go [-p port] [directory]
 ```
 
-| Flag | Description            |
-| ---- | ---------------------- |
-| `-p` | Port to listen on      |
+| Argument    | Description                        | Default |
+| ----------- | ---------------------------------- | ------- |
+| `-p`        | Port to listen on                  | `8080`  |
+| `directory` | Directory used by the upload server | `$HOME` |
+
+Go version used: go1.27.1
 
 ## Endpoints
 
-| Method | Path    | Description                                   |
-| ------ | ------- | --------------------------------------------- |
-| `GET`  | `/list` | Returns the directory tree of `./root` as JSON |
+| Method | Path     | Description                                      |
+| ------ | -------- | ------------------------------------------------ |
+| `GET`  | `/files` | Returns the stored files and their status as JSON |
 
 ### Example
 
 ```bash
-go run main.go -p 8080
-curl http://localhost:8080/list
+go run main.go -p 8080 ~/backup
+curl http://localhost:8080/files
 ```
 
-go1.27.1
+```json
+[
+  {
+    "name": "report.pdf",
+    "size": 3000,
+    "status": "available"
+  },
+  {
+    "name": "video.mp4",
+    "size": 30555136,
+    "status": "transferring"
+  }
+]
+```
+
+For a file still in transfer, `size` is the number of bytes received so far.
