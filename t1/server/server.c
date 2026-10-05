@@ -33,22 +33,44 @@ static char lbt_dir[DIR_SIZE + 8];
 static struct transfer *active[MAX_TRANSFERS];
 static pthread_mutex_t active_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int is_dir(const char *path)
+int is_dir(const char *path)
 {
     struct stat st;
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-static int valid_name(const char *name)
+int clean_path(char *path, char *out, size_t size)
 {
-    if (name[0] == '\0' || strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
-        return 0;
-    if (strchr(name, '/') != NULL)
-        return 0;
-    return 1;
+    char *save;
+    char *part;
+    size_t len = 0;
+
+    out[0] = '\0';
+    for (part = strtok_r(path, "/", &save); part != NULL; part = strtok_r(NULL, "/", &save)) {
+        if (strcmp(part, ".") == 0)
+            continue;
+        if (strcmp(part, "..") == 0)
+            return 0;
+        len += snprintf(out + len, size - len, "%s%s", len > 0 ? "/" : "", part);
+        if (len >= size)
+            return 0;
+    }
+    return len > 0;
 }
 
-static void send_error(int sock, struct sockaddr_in *addr, const char *msg)
+void make_dirs(char *path, size_t base_len)
+{
+    size_t i;
+    for (i = base_len + 1; path[i] != '\0'; i++) {
+        if (path[i] == '/') {
+            path[i] = '\0';
+            mkdir(path, 0755);
+            path[i] = '/';
+        }
+    }
+}
+
+void send_error(int sock, struct sockaddr_in *addr, const char *msg)
 {
     struct error_packet err;
     memset(&err, 0, sizeof(err));
@@ -57,7 +79,7 @@ static void send_error(int sock, struct sockaddr_in *addr, const char *msg)
     sendto(sock, &err, sizeof(err), 0, (struct sockaddr *)addr, sizeof(*addr));
 }
 
-static void send_ack(int sock, struct sockaddr_in *addr, uint8_t seq)
+void send_ack(int sock, struct sockaddr_in *addr, uint8_t seq)
 {
     struct ack_packet ack;
     ack.type = PKT_ACK;
@@ -65,7 +87,7 @@ static void send_ack(int sock, struct sockaddr_in *addr, uint8_t seq)
     sendto(sock, &ack, sizeof(ack), 0, (struct sockaddr *)addr, sizeof(*addr));
 }
 
-static void send_acc(struct transfer *t)
+void send_acc(struct transfer *t)
 {
     struct send_acc acc;
     memset(&acc, 0, sizeof(acc));
@@ -74,7 +96,7 @@ static void send_acc(struct transfer *t)
     sendto(t->sock, &acc, sizeof(acc), 0, (struct sockaddr *)&t->client, sizeof(t->client));
 }
 
-static uint32_t read_lbt(const char *path)
+uint32_t read_lbt(const char *path)
 {
     unsigned int value = 0;
     FILE *f = fopen(path, "r");
@@ -86,14 +108,14 @@ static uint32_t read_lbt(const char *path)
     return value;
 }
 
-static void write_lbt(FILE *lbt, uint32_t value)
+void write_lbt(FILE *lbt, uint32_t value)
 {
     rewind(lbt);
     fprintf(lbt, "%u\n", value);
     fflush(lbt);
 }
 
-static int find_active(const char *file_path)
+int find_active(const char *file_path)
 {
     int i;
     for (i = 0; i < MAX_TRANSFERS; i++) {
@@ -103,7 +125,7 @@ static int find_active(const char *file_path)
     return -1;
 }
 
-static int free_slot(void)
+int free_slot(void)
 {
     int i;
     for (i = 0; i < MAX_TRANSFERS; i++) {
@@ -113,7 +135,7 @@ static int free_slot(void)
     return -1;
 }
 
-static void unregister(struct transfer *t)
+void unregister(struct transfer *t)
 {
     int i;
     pthread_mutex_lock(&active_lock);
@@ -124,7 +146,7 @@ static void unregister(struct transfer *t)
     pthread_mutex_unlock(&active_lock);
 }
 
-static int receive_file(struct transfer *t)
+int receive_file(struct transfer *t)
 {
     char buf[BUF_SIZE];
     struct data_packet data;
@@ -157,7 +179,7 @@ static int receive_file(struct transfer *t)
     return 1;
 }
 
-static void linger(struct transfer *t)
+void linger(struct transfer *t)
 {
     char buf[BUF_SIZE];
     struct data_packet data;
@@ -176,7 +198,7 @@ static void linger(struct transfer *t)
     }
 }
 
-static void *handle_transfer(void *arg)
+void *handle_transfer(void *arg)
 {
     struct transfer *t = arg;
     int complete = receive_file(t);
@@ -199,7 +221,7 @@ static void *handle_transfer(void *arg)
     return NULL;
 }
 
-static void open_transfer(int main_sock, struct sockaddr_in *client, const char *name, uint32_t size)
+void open_transfer(int main_sock, struct sockaddr_in *client, const char *rel_path, uint32_t size)
 {
     struct transfer *t;
     struct sockaddr_in local;
@@ -215,8 +237,10 @@ static void open_transfer(int main_sock, struct sockaddr_in *client, const char 
     t = calloc(1, sizeof(struct transfer));
     t->client = *client;
     t->size = size;
-    snprintf(t->file_path, FILE_PATH_SIZE, "%s/%s", files_dir, name);
-    snprintf(t->lbt_path, FILE_PATH_SIZE, "%s/%s.lbt", lbt_dir, name);
+    snprintf(t->file_path, FILE_PATH_SIZE, "%s/%s", files_dir, rel_path);
+    snprintf(t->lbt_path, FILE_PATH_SIZE, "%s/%s.lbt", lbt_dir, rel_path);
+    make_dirs(t->file_path, strlen(files_dir));
+    make_dirs(t->lbt_path, strlen(lbt_dir));
 
     t->offset = read_lbt(t->lbt_path);
     if (t->offset > size)
@@ -269,25 +293,18 @@ static void open_transfer(int main_sock, struct sockaddr_in *client, const char 
     pthread_detach(thread);
 }
 
-static void start_transfer(int main_sock, struct sockaddr_in *client, struct request_send *req)
+void start_transfer(int main_sock, struct sockaddr_in *client, struct request_send *req)
 {
     char file_path[FILE_PATH_SIZE];
-    char *name;
+    char rel_path[PATH_SIZE];
     int slot;
 
     req->path[PATH_SIZE - 1] = '\0';
-
-    name = strrchr(req->path, '/');
-    if (name == NULL)
-        name = req->path;
-    else
-        name++;
-
-    if (!valid_name(name)) {
-        send_error(main_sock, client, "invalid file name");
+    if (!clean_path(req->path, rel_path, sizeof(rel_path))) {
+        send_error(main_sock, client, "invalid file path");
         return;
     }
-    snprintf(file_path, sizeof(file_path), "%s/%s", files_dir, name);
+    snprintf(file_path, sizeof(file_path), "%s/%s", files_dir, rel_path);
 
     pthread_mutex_lock(&active_lock);
     slot = find_active(file_path);
@@ -296,23 +313,17 @@ static void start_transfer(int main_sock, struct sockaddr_in *client, struct req
     else if (slot >= 0)
         send_error(main_sock, client, "file is being transferred by another client, try again in a few seconds");
     else
-        open_transfer(main_sock, client, name, ntohl(req->size));
+        open_transfer(main_sock, client, rel_path, ntohl(req->size));
     pthread_mutex_unlock(&active_lock);
 }
 
 int main(int argc, char *argv[])
 {
-    struct sockaddr_in addr;
-    struct sockaddr_in client;
-    struct request_send req;
-    socklen_t client_len;
-    const char *storage_dir;
-    char buf[BUF_SIZE];
-    ssize_t n;
-    int sock;
+    const char *storage_dir = getenv("HOME");
     int port = DEFAULT_PORT;
 
-    storage_dir = getenv("HOME");
+    char buf[BUF_SIZE];
+
     if (storage_dir == NULL)
         storage_dir = ".";
     if (argc >= 2)
@@ -338,24 +349,28 @@ int main(int argc, char *argv[])
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
 
-    sock = socket(AF_INET, SOCK_DGRAM, 0);
+    int sockfd = socket(AF_INET, SOCK_DGRAM, 0);
+
+    struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
     addr.sin_port = htons(port);
-    if (bind(sock, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+    if (bind(sockfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         perror("bind");
         return 1;
     }
     printf("listening on port %d, saving files to %s\n", port, storage_dir);
 
+    struct sockaddr_in client_addr;
+    struct request_send req;
     while (1) {
-        client_len = sizeof(client);
-        n = recvfrom(sock, buf, sizeof(buf), 0, (struct sockaddr *)&client, &client_len);
+        socklen_t client_len = sizeof(client_addr);
+        ssize_t n = recvfrom(sockfd, buf, sizeof(buf), 0, (struct sockaddr *)&client_addr, &client_len);
         if (n < (ssize_t)sizeof(req) || buf[0] != PKT_REQUEST_SEND)
             continue;
         memcpy(&req, buf, sizeof(req));
-        start_transfer(sock, &client, &req);
+        start_transfer(sockfd, &client_addr, &req);
     }
     return 0;
 }

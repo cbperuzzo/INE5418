@@ -11,7 +11,7 @@
 
 #define ADDR_SIZE 256
 
-static int resolve(const char *server_arg, struct sockaddr_in *addr)
+int resolve(const char *server_arg, struct sockaddr_in *addr)
 {
     char host[ADDR_SIZE];
     char port[16];
@@ -39,7 +39,7 @@ static int resolve(const char *server_arg, struct sockaddr_in *addr)
     return 0;
 }
 
-static int request_send(int sock, struct sockaddr_in *server, struct request_send *req, uint32_t *offset)
+int request_send(int sock, struct sockaddr_in *server, struct request_send *req, uint32_t *offset)
 {
     char buf[BUF_SIZE];
     struct send_acc acc;
@@ -72,7 +72,7 @@ static int request_send(int sock, struct sockaddr_in *server, struct request_sen
     return -1;
 }
 
-static int wait_ack(int sock, struct sockaddr_in *server, uint8_t* seq)
+int wait_ack(int sock, struct sockaddr_in *server, uint8_t* seq)
 {
     char buf[BUF_SIZE];
     struct ack_packet ack;
@@ -102,7 +102,7 @@ static int wait_ack(int sock, struct sockaddr_in *server, uint8_t* seq)
     }
 }
 
-static int transfer(int sock, struct sockaddr_in *server, FILE *f, uint32_t sent, uint32_t total)
+int transfer(int sock, struct sockaddr_in *server, FILE *f, uint32_t sent, uint32_t total)
 {
     struct data_packet data;
     uint8_t seq = 0;
@@ -141,7 +141,7 @@ static int transfer(int sock, struct sockaddr_in *server, FILE *f, uint32_t sent
     return 0;
 }
 
-static int send_file(const char *server_arg, const char *file_path)
+int send_file(const char *server_arg, const char *file_path)
 {
     struct sockaddr_in server_addr;
     struct stat st;
@@ -156,6 +156,10 @@ static int send_file(const char *server_arg, const char *file_path)
     }
     if (st.st_size > UINT32_MAX) {
         fprintf(stderr, "file too big (max 4GB)\n");
+        return 1;
+    }
+    if (strlen(file_path) >= PATH_SIZE) {
+        fprintf(stderr, "path too long (max %d characters)\n", PATH_SIZE - 1);
         return 1;
     }
     FILE* f = fopen(file_path, "rb");

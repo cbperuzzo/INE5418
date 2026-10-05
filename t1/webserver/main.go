@@ -12,12 +12,15 @@ import (
 const (
 	statusAvailable    = "available"
 	statusTransferring = "transferring"
+	typeFile           = "file"
+	typeDirectory      = "directory"
 )
 
 type FileInfo struct {
-	Name   string `json:"name"`
+	Path   string `json:"path"`
+	Type   string `json:"type"`
 	Size   int64  `json:"size"`
-	Status string `json:"status"`
+	Status string `json:"status,omitempty"`
 }
 
 var filesDir string
@@ -25,35 +28,49 @@ var lbtDir string
 
 func listFiles() ([]FileInfo, error) {
 	files := []FileInfo{}
-	entries, err := os.ReadDir(filesDir)
-	if os.IsNotExist(err) {
+	if _, err := os.Stat(filesDir); os.IsNotExist(err) {
 		return files, nil
 	}
-	if err != nil {
-		return nil, err
-	}
 
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
+	err := filepath.WalkDir(filesDir, func(path string, e os.DirEntry, err error) error {
+		if err != nil || path == filesDir {
+			return nil
 		}
+		rel, err := filepath.Rel(filesDir, path)
+		if err != nil {
+			return nil
+		}
+
+		if e.IsDir() {
+			entries, err := os.ReadDir(path)
+			if err == nil && len(entries) == 0 {
+				files = append(files, FileInfo{
+					Path: rel,
+					Type: typeDirectory,
+				})
+			}
+			return nil
+		}
+
 		info, err := e.Info()
 		if err != nil {
-			continue
+			return nil
 		}
 
 		status := statusAvailable
-		if _, err := os.Stat(filepath.Join(lbtDir, e.Name()+".lbt")); err == nil {
+		if _, err := os.Stat(filepath.Join(lbtDir, rel+".lbt")); err == nil {
 			status = statusTransferring
 		}
 
 		files = append(files, FileInfo{
-			Name:   e.Name(),
+			Path:   rel,
+			Type:   typeFile,
 			Size:   info.Size(),
 			Status: status,
 		})
-	}
-	return files, nil
+		return nil
+	})
+	return files, err
 }
 
 func filesHandler(w http.ResponseWriter, r *http.Request) {
