@@ -25,6 +25,7 @@ struct transfer {
     uint32_t size;
     uint32_t offset;
     uint32_t received;
+    uint8_t expected;
 };
 
 static char files_dir[DIR_SIZE + 8];
@@ -130,7 +131,6 @@ static int receive_file(struct transfer *t)
     struct sockaddr_in from;
     socklen_t from_len;
     ssize_t n;
-    uint8_t expected = 0;
 
     set_timeout(t->sock, IDLE_TIMEOUT_SEC);
     while (t->received < t->size) {
@@ -143,16 +143,16 @@ static int receive_file(struct transfer *t)
 
         memcpy(&data, buf, sizeof(data));
         data.size = ntohs(data.size);
-        if (data.seq == expected && data.size <= DATA_SIZE && t->received + data.size <= t->size) {
+        if (data.seq == t->expected && data.size <= DATA_SIZE && t->received + data.size <= t->size) {
             if (fwrite(data.data, 1, data.size, t->file) != data.size || fflush(t->file) != 0) {
                 send_error(t->sock, &t->client, "write error on server");
                 return 0;
             }
             t->received += data.size;
             write_lbt(t->lbt, t->received);
-            expected++;
+            t->expected++;
         }
-        send_ack(t->sock, &t->client, data.seq);
+        send_ack(t->sock, &t->client, t->expected);
     }
     return 1;
 }
@@ -171,10 +171,8 @@ static void linger(struct transfer *t)
         n = recvfrom(t->sock, buf, sizeof(buf), 0, (struct sockaddr *)&from, &from_len);
         if (n < 0)
             break;
-        if (same_addr(&from, &t->client) && n >= (ssize_t)sizeof(data) && buf[0] == PKT_DATA) {
-            memcpy(&data, buf, sizeof(data));
-            send_ack(t->sock, &t->client, data.seq);
-        }
+        if (same_addr(&from, &t->client) && n >= (ssize_t)sizeof(data) && buf[0] == PKT_DATA)
+            send_ack(t->sock, &t->client, t->expected);
     }
 }
 

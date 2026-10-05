@@ -52,9 +52,12 @@ static int request_send(int sock, struct sockaddr_in *server, struct request_sen
         ssize_t n = recvfrom(sock, buf, sizeof(buf), 0, (struct sockaddr *)&from, &from_len);
         if (n <= 0)
             continue;
+        if (from.sin_addr.s_addr != server->sin_addr.s_addr)
+            continue;
         if (buf[0] == PKT_SEND_ACC && n >= (ssize_t)sizeof(acc)) {
             memcpy(&acc, buf, sizeof(acc));
             *offset = ntohl(acc.offset);
+            // to witch port comunicate with from now on
             *server = from;
             return 0;
         }
@@ -69,18 +72,16 @@ static int request_send(int sock, struct sockaddr_in *server, struct request_sen
     return -1;
 }
 
-static int wait_ack(int sock, struct sockaddr_in *server, uint8_t seq)
+static int wait_ack(int sock, struct sockaddr_in *server, uint8_t* seq)
 {
     char buf[BUF_SIZE];
     struct ack_packet ack;
     struct error_packet err;
     struct sockaddr_in from;
-    socklen_t from_len;
-    ssize_t n;
 
     while (1) {
-        from_len = sizeof(from);
-        n = recvfrom(sock, buf, sizeof(buf), 0, (struct sockaddr *)&from, &from_len);
+        socklen_t from_len = sizeof(from);
+        ssize_t n = recvfrom(sock, buf, sizeof(buf), 0, (struct sockaddr *)&from, &from_len);
         if (n < 0)
             return 0;
         if (!same_addr(&from, server))
@@ -94,8 +95,10 @@ static int wait_ack(int sock, struct sockaddr_in *server, uint8_t seq)
         if (n < (ssize_t)sizeof(ack) || buf[0] != PKT_ACK)
             continue;
         memcpy(&ack, buf, sizeof(ack));
-        if (ack.seq == seq)
+        if (ack.seq == (uint8_t)(*seq + 1)) {
+            *seq = ack.seq;
             return 1;
+        }
     }
 }
 
@@ -121,7 +124,7 @@ static int transfer(int sock, struct sockaddr_in *server, FILE *f, uint32_t sent
         acked = 0;
         for (i = 0; i < MAX_RETRIES && acked == 0; i++) {
             sendto(sock, &data, sizeof(data), 0, (struct sockaddr *)server, sizeof(*server));
-            acked = wait_ack(sock, server, seq);
+            acked = wait_ack(sock, server, &seq);
         }
         if (acked < 0)
             return -1;
@@ -131,7 +134,6 @@ static int transfer(int sock, struct sockaddr_in *server, FILE *f, uint32_t sent
         }
 
         sent += len;
-        seq++;
         printf("\r%u / %u bytes", sent, total);
         fflush(stdout);
     }
