@@ -26,14 +26,14 @@ O código usado tanto pelo cliente quanto pelo servidor (estruturas dos pacotes 
 ├── common/      protocol.h, protocol.c
 ├── client/      client.c
 ├── server/      server.c
-└── webserver/   main.go, README.md
+└── webserver/   main.go
 ```
 
 ## Requisitos
 
 - Linux
 - `gcc` e `make` (testado com gcc 14.2.0)
-- Go (testado com go1.27.1), apenas para o servidor web
+- Go (testado com go1.27.1), apenas para o servidor web ([guia de instalação](https://go.dev/doc/install))
 
 O cliente e o servidor usam apenas a biblioteca padrão de C, sockets Berkeley e pthreads.
 
@@ -117,11 +117,13 @@ go run main.go [-p porta] [diretório]
 | `-p` | `8080` | porta HTTP |
 | `diretório` | `$HOME` | o mesmo diretório usado pelo servidor de upload |
 
-Endpoint:
+Para ver a listagem, abra `http://localhost:8080/files` no navegador ou use o `curl`:
 
 ```bash
 curl http://localhost:8080/files
 ```
+
+Resposta:
 
 ```json
 [
@@ -153,15 +155,17 @@ mkdir -p ~/backup
 
 # terminal 2: servidor web
 cd webserver && go run main.go -p 8080 ~/backup
-(abrir navegador em localhost:8080/list)
 
 # terminal 3: cliente
 head -c 100M /dev/urandom > teste.bin
 ./client/client 127.0.0.1 teste.bin
 cmp teste.bin ~/backup/files/teste.bin && echo "arquivo idêntico"
+
+# listagem do servidor web (ou abra http://localhost:8080/files no navegador)
+curl http://localhost:8080/files
 ```
 
-Para testar a retomada, interrompa o cliente com Ctrl+C no meio do envio, confira com `curl` que o arquivo aparece como `transferring`, espere alguns segundos e execute o mesmo comando do cliente de novo.
+Para testar a retomada, interrompa o cliente com Ctrl+C no meio do envio, confira com `curl http://localhost:8080/files` (ou no navegador) que o arquivo aparece como `transferring`, espere alguns segundos e execute o mesmo comando do cliente de novo.
 
 Para testar clientes concorrentes, execute vários clientes ao mesmo tempo, por exemplo em terminais diferentes ou com `&`:
 
