@@ -127,13 +127,11 @@ curl http://localhost:8080/files
 [
   {
     "path": "docs/relatorio.pdf",
-    "type": "file",
     "size": 3000,
     "status": "available"
   },
   {
     "path": "video.mp4",
-    "type": "file",
     "size": 30555136,
     "status": "transferring"
   }
@@ -142,9 +140,6 @@ curl http://localhost:8080/files
 
 - `status` é `transferring` enquanto existir o arquivo `.lbt` correspondente, e `available` depois que a transferência termina.
 - Para um arquivo em transferência, `size` é o número de bytes já recebidos.
-- Pastas vazias dentro de `files/` aparecem com `"type": "directory"` e sem `status`.
-
-Mais detalhes em [webserver/README.md](webserver/README.md).
 
 ## Exemplo completo
 

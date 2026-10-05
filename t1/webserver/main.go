@@ -19,15 +19,12 @@ import (
 const (
 	statusAvailable    = "available"
 	statusTransferring = "transferring"
-	typeFile           = "file"
-	typeDirectory      = "directory"
 )
 
 type FileInfo struct {
 	Path   string `json:"path"`
-	Type   string `json:"type"`
 	Size   int64  `json:"size"`
-	Status string `json:"status,omitempty"`
+	Status string `json:"status"`
 }
 
 var filesDir string
@@ -40,26 +37,14 @@ func listFiles() ([]FileInfo, error) {
 	}
 
 	err := filepath.WalkDir(filesDir, func(path string, e os.DirEntry, err error) error {
-		if err != nil || path == filesDir {
+		if err != nil || e.IsDir() {
 			return nil
 		}
-		rel, err := filepath.Rel(filesDir, path)
+		info, err := e.Info()
 		if err != nil {
 			return nil
 		}
-
-		if e.IsDir() {
-			entries, err := os.ReadDir(path)
-			if err == nil && len(entries) == 0 {
-				files = append(files, FileInfo{
-					Path: rel,
-					Type: typeDirectory,
-				})
-			}
-			return nil
-		}
-
-		info, err := e.Info()
+		rel, err := filepath.Rel(filesDir, path)
 		if err != nil {
 			return nil
 		}
@@ -71,7 +56,6 @@ func listFiles() ([]FileInfo, error) {
 
 		files = append(files, FileInfo{
 			Path:   rel,
-			Type:   typeFile,
 			Size:   info.Size(),
 			Status: status,
 		})
