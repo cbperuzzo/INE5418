@@ -1,3 +1,10 @@
+/*
+authors:
+Arthur Marraui (24100604)
+Caetano Borba Peruzzo (24102642)
+Joao Pedro Darabas Cardoso (24204069)
+*/
+
 package main
 
 import (

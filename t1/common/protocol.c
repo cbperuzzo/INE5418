@@ -1,3 +1,10 @@
+/*
+authors:
+Arthur Marraui (24100604)
+Caetano Borba Peruzzo (24102642)
+Joao Pedro Darabas Cardoso (24204069)
+*/
+
 #include <sys/socket.h>
 #include <sys/time.h>
 #include "protocol.h"
