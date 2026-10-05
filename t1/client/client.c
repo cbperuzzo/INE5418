@@ -45,14 +45,11 @@ static int request_send(int sock, struct sockaddr_in *server, struct request_sen
     struct send_acc acc;
     struct error_packet err;
     struct sockaddr_in from;
-    socklen_t from_len;
-    ssize_t n;
-    int i;
 
-    for (i = 0; i < MAX_RETRIES; i++) {
+    for (int i = 0; i < MAX_RETRIES; i++) {
         sendto(sock, req, sizeof(*req), 0, (struct sockaddr *)server, sizeof(*server));
-        from_len = sizeof(from);
-        n = recvfrom(sock, buf, sizeof(buf), 0, (struct sockaddr *)&from, &from_len);
+        socklen_t from_len = sizeof(from);
+        ssize_t n = recvfrom(sock, buf, sizeof(buf), 0, (struct sockaddr *)&from, &from_len);
         if (n <= 0)
             continue;
         if (buf[0] == PKT_SEND_ACC && n >= (ssize_t)sizeof(acc)) {
@@ -144,15 +141,10 @@ static int transfer(int sock, struct sockaddr_in *server, FILE *f, uint32_t sent
 
 static int send_file(const char *server_arg, const char *file_path)
 {
-    struct sockaddr_in server;
-    struct request_send req;
+    struct sockaddr_in server_addr;
     struct stat st;
-    uint32_t offset = 0;
-    FILE *f;
-    int sock;
-    int result;
 
-    if (resolve(server_arg, &server) < 0) {
+    if (resolve(server_arg, &server_addr) < 0) {
         fprintf(stderr, "invalid server address: %s\n", server_arg);
         return 1;
     }
@@ -164,33 +156,38 @@ static int send_file(const char *server_arg, const char *file_path)
         fprintf(stderr, "file too big (max 4GB)\n");
         return 1;
     }
-    f = fopen(file_path, "rb");
+    FILE* f = fopen(file_path, "rb");
     if (f == NULL) {
         perror(file_path);
         return 1;
     }
 
-    memset(&req, 0, sizeof(req));
-    req.type = PKT_REQUEST_SEND;
-    strncpy(req.path, file_path, PATH_SIZE - 1);
-    req.size = htonl((uint32_t)st.st_size);
+    struct request_send req_send_pkt;
 
-    sock = socket(AF_INET, SOCK_DGRAM, 0);
-    set_timeout(sock, TIMEOUT_SEC);
+    memset(&req_send_pkt, 0, sizeof(req_send_pkt));
+    req_send_pkt.type = PKT_REQUEST_SEND;
+    strncpy(req_send_pkt.path, file_path, PATH_SIZE - 1);
+    req_send_pkt.size = htonl((uint32_t)st.st_size);
 
-    result = request_send(sock, &server, &req, &offset);
+    int sockfd = socket(AF_INET, SOCK_DGRAM, 0);
+    set_timeout(sockfd, TIMEOUT_SEC);
+
+    uint32_t offset;
+
+    int result = request_send(sockfd, &server_addr, &req_send_pkt, &offset);
+
     if (result == 0 && offset > (uint32_t)st.st_size) {
         fprintf(stderr, "server sent an invalid offset\n");
         result = -1;
     }
     if (result == 0 && offset > 0) {
         printf("resuming from byte %u\n", offset);
-        fseek(f, offset, SEEK_SET);
+        fseek(f, offset, 0);
     }
     if (result == 0)
-        result = transfer(sock, &server, f, offset, (uint32_t)st.st_size);
+        result = transfer(sockfd, &server_addr, f, offset, (uint32_t)st.st_size);
 
-    close(sock);
+    close(sockfd);
     fclose(f);
     return result == 0 ? 0 : 1;
 }
