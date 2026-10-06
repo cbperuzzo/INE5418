@@ -3,3 +3,4 @@ client/client
 server/server
 relatorio
 tests/*.test
+tests/temp
