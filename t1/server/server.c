@@ -158,13 +158,11 @@ int receive_file(struct transfer *t)
     char buf[BUF_SIZE];
     struct data_packet data;
     struct sockaddr_in from;
-    socklen_t from_len;
-    ssize_t n;
 
     set_timeout(t->sock, IDLE_TIMEOUT_SEC);
     while (t->received < t->size) {
-        from_len = sizeof(from);
-        n = recvfrom(t->sock, buf, sizeof(buf), 0, (struct sockaddr *)&from, &from_len);
+        socklen_t from_len = sizeof(from);
+        ssize_t n = recvfrom(t->sock, buf, sizeof(buf), 0, (struct sockaddr *)&from, &from_len);
         if (n < 0)
             return 0;
         if (!same_addr(&from, &t->client) || n < (ssize_t)sizeof(data) || buf[0] != PKT_DATA)
@@ -191,13 +189,11 @@ void linger(struct transfer *t)
     char buf[BUF_SIZE];
     struct data_packet data;
     struct sockaddr_in from;
-    socklen_t from_len;
-    ssize_t n;
 
     set_timeout(t->sock, LINGER_SEC);
     while (1) {
-        from_len = sizeof(from);
-        n = recvfrom(t->sock, buf, sizeof(buf), 0, (struct sockaddr *)&from, &from_len);
+        socklen_t from_len = sizeof(from);
+        ssize_t n = recvfrom(t->sock, buf, sizeof(buf), 0, (struct sockaddr *)&from, &from_len);
         if (n < 0)
             break;
         if (same_addr(&from, &t->client) && n >= (ssize_t)sizeof(data) && buf[0] == PKT_DATA)
