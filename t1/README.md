@@ -26,7 +26,8 @@ O código usado tanto pelo cliente quanto pelo servidor (estruturas dos pacotes 
 ├── common/      protocol.h, protocol.c
 ├── client/      client.c
 ├── server/      server.c
-└── webserver/   main.go
+├── webserver/   main.go
+└── tests/       scripts de teste (send.sh, upserver.sh, upweb.sh, clean.sh)
 ```
 
 ## Requisitos
@@ -143,34 +144,73 @@ Resposta:
 - `status` é `transferring` enquanto existir o arquivo `.lbt` correspondente, e `available` depois que a transferência termina.
 - Para um arquivo em transferência, `size` é o número de bytes já recebidos.
 
-## Exemplo completo
+## Testes
 
-Em três terminais, a partir da raiz do projeto:
+A pasta `tests/` tem scripts que já usam a configuração padrão: servidor de upload na porta 9000, servidor web na porta 8080 e os dois usando `tests/temp` como diretório de armazenamento. Os scripts podem ser executados de qualquer pasta.
+
+| Script | O que faz |
+| --- | --- |
+| `upserver.sh` | compila (se necessário) e sobe o servidor de upload na porta 9000, guardando os arquivos em `tests/temp` |
+| `upweb.sh` | sobe o servidor web na porta 8080, lendo `tests/temp` |
+| `send.sh <arquivo>` | compila (se necessário) e envia o arquivo para `127.0.0.1:9000` |
+| `clean.sh` | apaga tudo dentro de `tests/temp` (arquivos recebidos e `.lbt`) |
+
+Os servidores rodam em primeiro plano e são encerrados com Ctrl+C.
+
+### Arquivos de teste
+
+Os testes usam arquivos com conteúdo aleatório. Se eles não estiverem em `tests/`, podem ser gerados com:
 
 ```bash
-# terminal 1: servidor de upload
-make
-mkdir -p ~/backup
-./server/server 9000 ~/backup
-
-# terminal 2: servidor web
-cd webserver && go run main.go -p 8080 ~/backup
-
-# terminal 3: cliente
-head -c 100M /dev/urandom > teste.bin
-./client/client 127.0.0.1 teste.bin
-cmp teste.bin ~/backup/files/teste.bin && echo "arquivo idêntico"
-
-# listagem do servidor web (ou abra http://localhost:8080/files no navegador)
-curl http://localhost:8080/files
+cd tests
+head -c 100M /dev/urandom > 100m.test
+head -c 500M /dev/urandom > 500m.test
+head -c 2G /dev/urandom > 2g.test
 ```
 
-Para testar a retomada, interrompa o cliente com Ctrl+C no meio do envio, confira com `curl http://localhost:8080/files` (ou no navegador) que o arquivo aparece como `transferring`, espere alguns segundos e execute o mesmo comando do cliente de novo.
+### Envio simples
 
-Para testar clientes concorrentes, execute vários clientes ao mesmo tempo, por exemplo em terminais diferentes ou com `&`:
+Em três terminais, dentro de `tests/`:
 
 ```bash
-./client/client 127.0.0.1 a.bin & ./client/client 127.0.0.1 b.bin & wait
+# terminal 1
+./upserver.sh
+
+# terminal 2
+./upweb.sh
+
+# terminal 3
+./send.sh 100m.test
+cmp 100m.test temp/files/100m.test && echo "arquivo idêntico"
+curl http://localhost:8080/files          # ou abra http://localhost:8080/files no navegador
+```
+
+O caminho passado ao `send.sh` é mantido no servidor: `./send.sh 100m.test` executado em `tests/` grava `tests/temp/files/100m.test`.
+
+### Retomada após interrupção
+
+```bash
+./send.sh 500m.test                       # interrompa com Ctrl+C no meio do envio
+curl http://localhost:8080/files          # 500m.test aparece como "transferring"
+cat temp/lbt/500m.test.lbt                # bytes já recebidos
+./send.sh 500m.test                       # depois de uns 6 s: "resuming from byte ..."
+cmp 500m.test temp/files/500m.test && echo "arquivo idêntico"
+```
+
+Se o comando for repetido antes de uns 6 segundos, o servidor ainda não percebeu a queda do cliente e responde `file is being transferred by another client, try again in a few seconds`; basta esperar e repetir.
+
+### Clientes concorrentes
+
+```bash
+./send.sh 100m.test & ./send.sh 500m.test & ./send.sh 2g.test & wait
+```
+
+O log do servidor (terminal 1) mostra as três transferências começando antes de qualquer uma terminar.
+
+### Limpeza
+
+```bash
+./clean.sh
 ```
 
 ## Protocolo (resumo)
